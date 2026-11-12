@@ -737,6 +737,35 @@ static const struct file_operations nvt_eventbuf_debug_fops = {
 };
 #endif
 
+static int32_t nvt_wait_extend_cmd_ack(uint8_t *buf)
+{
+	int32_t ret;
+	int polls = 1;
+	unsigned int delay_us = 10000;
+	unsigned int slack_us = 1000;
+
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+	if (ts->ic_state == NVT_IC_SUSPEND_IN ||
+	    ts->ic_state == NVT_IC_RESUME_IN) {
+		/* Observe the ACK earlier without shortening each retry's budget. */
+		polls = 5;
+		delay_us = 2000;
+		slack_us = 200;
+	}
+#endif
+
+	do {
+		usleep_range(delay_us, delay_us + slack_us);
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0xFF;
+		ret = CTP_SPI_READ(ts->client, buf, 2);
+		if (ret < 0 || buf[1] == 0x00)
+			break;
+	} while (--polls);
+
+	return ret;
+}
+
 int32_t nvt_set_extend_custom_cmd(uint8_t sub_cmd, int16_t value)
 {
 	int32_t ret = 0;
@@ -778,11 +807,7 @@ int32_t nvt_set_extend_custom_cmd(uint8_t sub_cmd, int16_t value)
 			}
 		}
 
-		usleep_range(10000, 11000);
-
-		buf[0] = EVENT_MAP_HOST_CMD;
-		buf[1] = 0xFF;
-		ret = CTP_SPI_READ(ts->client, buf, 2);
+		ret = nvt_wait_extend_cmd_ack(buf);
 		if (ret < 0) {
 			NVT_ERR("--, CTP_SPI_READ fail! ret=%d\n", ret);
 			goto out;

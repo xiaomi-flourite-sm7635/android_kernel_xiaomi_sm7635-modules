@@ -27,6 +27,9 @@
 #include <uapi/linux/sched/types.h>
 #include <linux/sched.h>
 #include <linux/cpumask.h>
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+#include <linux/iopoll.h>
+#endif
 #include "nt36xxx.h"
 #if defined(CONFIG_DRM_MSM)
 #include <linux/msm_drm_notify.h>
@@ -1398,15 +1401,44 @@ Description:
 return:
 	Executive outcomes. 0---succeed. -1---failed.
 *******************************************************/
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+static int32_t nvt_read_reset_state(uint8_t *buf)
+{
+	buf[0] = EVENT_MAP_RESET_COMPLETE;
+	buf[1] = 0x00;
+	return CTP_SPI_READ(ts->client, buf, 6);
+}
+#endif
+
 int32_t nvt_check_fw_reset_state(RST_COMPLETE_STATE check_reset_state)
 {
 	uint8_t buf[8] = { 0 };
 	int32_t ret = 0;
-	int32_t retry = 0;
 	int32_t retry_max = (check_reset_state == RESET_STATE_INIT) ? 10 : 50;
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+	int32_t status;
+#else
+	int32_t retry = 0;
+#endif
 
 	//---set xdata index to EVENT BUF ADDR---
-	nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_RESET_COMPLETE);
+	ret = nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_RESET_COMPLETE);
+
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+	if (ret < 0)
+		return ret;
+
+	/* Keep the original 100/500 ms budgets, but notice ready firmware sooner. */
+	ret = read_poll_timeout(nvt_read_reset_state, status,
+		status >= 0 && buf[1] >= check_reset_state &&
+		buf[1] <= RESET_STATE_MAX,
+		2000, retry_max * 10000, false, buf);
+	if (ret)
+		NVT_ERR("reset state timeout, status=%d, buf[1]=0x%02X\n",
+			status, buf[1]);
+
+	return ret;
+#else
 
 	while (1) {
 		//---read reset state---
@@ -1432,6 +1464,7 @@ int32_t nvt_check_fw_reset_state(RST_COMPLETE_STATE check_reset_state)
 	}
 
 	return ret;
+#endif
 }
 
 /*******************************************************
@@ -3014,7 +3047,12 @@ static int nvt_enable_gesture_mode(int value)
 	nvt_xm_htc_set_gesture_switch(ts->gesture_command & 0xFFFF);
 
 	if (value) {
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+		/* Preserve the settling time without jiffy-based sleep rounding. */
+		usleep_range(35000, 36000);
+#else
 		msleep(35);
+#endif
 		/*---write command to enter "wakeup gesture mode"---*/
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
@@ -4623,7 +4661,11 @@ static int32_t nvt_ts_suspend(struct device *dev)
 	nvt_enable_gesture_mode(true);
 	/* gesture mode setup end */
 
+#ifdef CONFIG_TOUCHSCREEN_FLOURITE
+	usleep_range(50000, 51000);
+#else
 	msleep(50);
+#endif
 
 	mutex_unlock(&ts->lock);
 
