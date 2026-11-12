@@ -1425,6 +1425,11 @@ void reg_set_ap_pwr_type(struct wlan_regulatory_pdev_priv_obj *pdev_priv_obj)
 	if (wlan_reg_is_afc_power_event_received(pdev_priv_obj->pdev_ptr) &&
 	    num_rules[REG_STANDARD_POWER_AP]) {
 		ap_pwr_type = REG_STANDARD_POWER_AP;
+#ifdef CONFIG_REG_CLIENT_PREFER_VLP
+	} else if (num_rules[REG_VERY_LOW_POWER_AP]) {
+		/* A portable hotspot must use the firmware's VLP power limits. */
+		ap_pwr_type = REG_VERY_LOW_POWER_AP;
+#endif
 	} else if (pdev_priv_obj->indoor_chan_enabled) {
 		if (num_rules[REG_INDOOR_AP])
 			ap_pwr_type = REG_INDOOR_AP;

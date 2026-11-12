@@ -123,6 +123,16 @@ bool wlan_reg_is_range_overlap_5g(qdf_freq_t low_freq, qdf_freq_t high_freq);
 bool wlan_reg_is_freq_indoor(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq);
 
 /**
+ * wlan_reg_is_6ghz_vlp_ap_allowed() - Check the active VLP AP channel list.
+ * @pdev: Pointer to pdev.
+ * @freq: Channel frequency.
+ *
+ * Return: True only for an enabled, unrestricted 6 GHz VLP AP channel.
+ */
+bool wlan_reg_is_6ghz_vlp_ap_allowed(struct wlan_objmgr_pdev *pdev,
+				  qdf_freq_t freq);
+
+/**
  * wlan_reg_get_min_chwidth() - Return min chanwidth supported by freq.
  * @pdev: Pointer to pdev.
  * @freq: Channel frequency.

@@ -883,6 +883,12 @@ bool wlan_reg_is_freq_indoor(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq)
 	return reg_is_freq_indoor(pdev, freq);
 }
 
+bool wlan_reg_is_6ghz_vlp_ap_allowed(struct wlan_objmgr_pdev *pdev,
+				  qdf_freq_t freq)
+{
+	return reg_is_6ghz_vlp_ap_allowed(pdev, freq);
+}
+
 uint16_t wlan_reg_get_min_chwidth(struct wlan_objmgr_pdev *pdev,
 				  qdf_freq_t freq)
 {

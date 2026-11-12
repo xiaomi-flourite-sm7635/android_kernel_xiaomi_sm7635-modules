@@ -2637,6 +2637,39 @@ bool reg_is_freq_indoor(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq)
 		REGULATORY_CHAN_INDOOR_ONLY);
 }
 
+bool reg_is_6ghz_vlp_ap_allowed(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq)
+{
+#if defined(CONFIG_REG_CLIENT_PREFER_VLP) && defined(CONFIG_REG_CLIENT) && \
+	defined(CONFIG_BAND_6GHZ)
+	struct wlan_regulatory_pdev_priv_obj *pdev_priv_obj;
+	struct regulatory_channel *chan;
+	enum channel_enum chan_enum;
+
+	if (!REG_IS_6GHZ_FREQ(freq))
+		return false;
+
+	chan_enum = reg_get_chan_enum_for_freq(freq);
+	if (reg_is_chan_enum_invalid(chan_enum))
+		return false;
+
+	pdev_priv_obj = reg_get_pdev_obj(pdev);
+	if (!IS_VALID_PDEV_REG_OBJ(pdev_priv_obj) ||
+	    pdev_priv_obj->reg_cur_6g_ap_pwr_type != REG_VERY_LOW_POWER_AP ||
+	    !pdev_priv_obj->reg_rules.num_of_6g_ap_reg_rules[REG_VERY_LOW_POWER_AP])
+		return false;
+
+	/* Use the filtered AP list, not the STA list or the raw master table. */
+	chan = &pdev_priv_obj->secondary_cur_chan_list[chan_enum];
+	return chan->state == CHANNEL_STATE_ENABLE && !chan->nol_chan &&
+	       !(chan->chan_flags & (REGULATORY_CHAN_DISABLED |
+				     REGULATORY_CHAN_NO_IR |
+				     REGULATORY_CHAN_INDOOR_ONLY |
+				     REGULATORY_CHAN_AFC));
+#else
+	return false;
+#endif
+}
+
 uint16_t reg_get_min_chwidth(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq)
 {
 	struct regulatory_channel *reg_chan;
@@ -3891,7 +3924,7 @@ reg_skip_invalid_chan_freq(struct wlan_objmgr_pdev *pdev,
 	uint32_t chan_enum, iface_mode = 0;
 	uint32_t max_num_of_conc_connections = 0;
 	QDF_STATUS status = QDF_STATUS_SUCCESS;
-	bool include_indoor_channel, dfs_master_capable;
+	bool include_indoor_channel, dfs_master_capable, is_indoor_channel;
 	uint8_t enable_srd_chan, srd_mask = 0;
 	struct wlan_objmgr_psoc *psoc;
 	struct policy_mgr_conc_connection_info *pm_conc_connection_list = NULL;
@@ -3950,8 +3983,25 @@ reg_skip_invalid_chan_freq(struct wlan_objmgr_pdev *pdev,
 				if (!res_msg[chan_enum].iface_mode_mask)
 					reg_remove_freq(res_msg, chan_enum);
 			} else {
-				if (wlan_reg_is_freq_indoor(
-					pdev, res_msg[chan_enum].freq) &&
+#if defined(CONFIG_REG_CLIENT_PREFER_VLP) && defined(CONFIG_REG_CLIENT) && \
+	defined(CONFIG_BAND_6GHZ)
+				if (iface_mode == BIT(IFTYPE_AP) &&
+				    REG_IS_6GHZ_FREQ(res_msg[chan_enum].freq)) {
+					is_indoor_channel = false;
+					if (!reg_is_6ghz_vlp_ap_allowed(
+						pdev, res_msg[chan_enum].freq))
+						res_msg[chan_enum].iface_mode_mask &=
+							~iface_mode;
+				} else
+#endif
+					is_indoor_channel = wlan_reg_is_freq_indoor(
+							pdev, res_msg[chan_enum].freq);
+
+				if (!res_msg[chan_enum].iface_mode_mask) {
+					reg_remove_freq(res_msg, chan_enum);
+					continue;
+				}
+				if (is_indoor_channel &&
 					(freq != res_msg[chan_enum].freq ||
 					!include_indoor_channel)) {
 					res_msg[chan_enum].iface_mode_mask &=
@@ -4119,17 +4169,25 @@ reg_add_usable_channel_to_resp(struct wlan_objmgr_pdev *pdev,
 	struct ch_params ch_params = {0};
 	QDF_STATUS status = QDF_STATUS_SUCCESS;
 	uint32_t mode_mask = 0;
+	enum supported_6g_pwr_types pwr_mode;
 
 	mode_mask = reg_calculate_mode_mask(iface_mode_mask);
 
 	for (chan_enum = 0; chan_enum < *count &&
 	     chan_enum < NUM_CHANNELS; chan_enum++) {
 		ch_params.ch_width = CH_WIDTH_MAX;
+		pwr_mode = in_6g_pwr_mode;
+#if defined(CONFIG_REG_CLIENT_PREFER_VLP) && defined(CONFIG_REG_CLIENT) && \
+	defined(CONFIG_BAND_6GHZ)
+		if (iface_mode_mask == BIT(IFTYPE_AP) &&
+		    REG_IS_6GHZ_FREQ(chan_list[chan_enum].center_freq))
+			pwr_mode = REG_AP_VLP;
+#endif
 		reg_set_channel_params_for_pwrmode(
 				pdev,
 				chan_list[chan_enum].center_freq,
 				chan_list[chan_enum].max_bw, &ch_params,
-				in_6g_pwr_mode, true);
+				pwr_mode, true);
 
 		res_msg[chan_enum].freq = chan_list[chan_enum].center_freq;
 		res_msg[chan_enum].iface_mode_mask = mode_mask;
@@ -4171,7 +4229,21 @@ wlan_reg_get_usable_channel(struct wlan_objmgr_pdev *pdev,
 	if ((req_msg.filter_mask & 1 << FILTER_CELLULAR_COEX) ||
 	    (!(req_msg.filter_mask & 1 << FILTER_CELLULAR_COEX) &&
 	     !(req_msg.filter_mask & 1 << FILTER_WLAN_CONCURRENCY))) {
-		*usable_channels = reg_get_band_channel_list(pdev,
+#if defined(CONFIG_REG_CLIENT_PREFER_VLP) && defined(CONFIG_REG_CLIENT) && \
+	defined(CONFIG_BAND_6GHZ)
+		if (req_msg.iface_mode_mask == BIT(IFTYPE_AP) &&
+		    (req_msg.band_mask & BIT(REG_BAND_6G))) {
+			*usable_channels = 0;
+			if (req_msg.band_mask & ~BIT(REG_BAND_6G))
+				*usable_channels = reg_get_band_channel_list(
+					pdev, req_msg.band_mask & ~BIT(REG_BAND_6G),
+					chan_list);
+			*usable_channels += reg_get_secondary_band_channel_list(
+				pdev, BIT(REG_BAND_6G),
+				&chan_list[*usable_channels]);
+		} else
+#endif
+			*usable_channels = reg_get_band_channel_list(pdev,
 							     req_msg.band_mask,
 							     chan_list);
 		status =

@@ -3320,6 +3320,13 @@ static QDF_STATUS sap_goto_starting(struct sap_context *sap_ctx,
 		qdf_status = sap_validate_dfs_nol(sap_ctx, mac_ctx);
 		if (!QDF_IS_STATUS_SUCCESS(qdf_status))
 			return qdf_status;
+#ifdef CONFIG_REG_CLIENT_PREFER_VLP
+	} else if (!wlan_reg_is_6ghz_vlp_ap_allowed(mac_ctx->pdev,
+						  sap_ctx->chan_freq)) {
+		sap_err("No valid VLP AP channel for frequency %u",
+			sap_ctx->chan_freq);
+		return QDF_STATUS_E_FAILURE;
+#endif
 	} else if (!policy_mgr_get_ap_6ghz_capable(mac_ctx->psoc,
 						   sap_ctx->sessionId, NULL)) {
 		return QDF_STATUS_E_FAILURE;
@@ -4494,7 +4501,9 @@ static QDF_STATUS sap_get_freq_list(struct sap_context *sap_ctx,
 		 */
 		if (mac_ctx->pdev && work_freq != chan_freq &&
 				is_sap_only_allow_sta_dfs_indoor_chan &&
-				(wlan_reg_is_freq_indoor(mac_ctx->pdev, chan_freq) ||
+				((wlan_reg_is_freq_indoor(mac_ctx->pdev, chan_freq) &&
+				  !wlan_reg_is_6ghz_vlp_ap_allowed(mac_ctx->pdev,
+								 chan_freq)) ||
 				wlan_reg_is_dfs_for_freq(mac_ctx->pdev, chan_freq)))
 			continue;
 
