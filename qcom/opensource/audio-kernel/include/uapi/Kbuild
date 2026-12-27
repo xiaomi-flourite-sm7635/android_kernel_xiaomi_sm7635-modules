@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Cirrus platform data is internal to the codec drivers.
+no-export-headers += audio/sound/cs35l41.h
+no-export-headers += audio/sound/cs35l43.h
