@@ -23,6 +23,7 @@ qseecom_dlkm-objs := qseecom/qseecom.o
 include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_smcinvoke.conf
 LINUXINCLUDE += -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_smcinvoke.h
 
+ccflags-y += -DSMCINVOKE_TRACE_INCLUDE_PATH=$(src)/smcinvoke/compat
 obj-$(CONFIG_QCOM_SMCINVOKE) += smcinvoke_dlkm.o
 ifneq ($(filter y m,$(CONFIG_QCOM_SI_CORE)),)
     smcinvoke_dlkm-objs := smcinvoke/si_core_xts/qseecom.o

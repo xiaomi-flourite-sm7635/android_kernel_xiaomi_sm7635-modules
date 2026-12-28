@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
+ccflags-y += -DGSI_TRACE_INCLUDE_PATH=$(src)
+
 obj-$(CONFIG_GSI) += gsim.o
 
 gsim-objs := gsi.o gsihal/gsihal.o gsihal/gsihal_reg.o
