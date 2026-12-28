@@ -1301,6 +1301,44 @@ static int tfa98xx_get_profile(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+/*
+ * MIUS can keep both amps running the stereo container at 96 kHz while
+ * the mixer still reports the previous route. Re-starting that container
+ * mutes both amps, even for a silent notification. Only reuse a fully
+ * running pair. A real route, volume or power change needs the normal path.
+ */
+static bool tfa98xx_stereo_running(int mixer_profile, int profile)
+{
+	char name[MAX_CONTROL_NAME];
+	struct tfa98xx *amp;
+
+	lockdep_assert_held(&tfa98xx_mutex);
+	if (tfa98xx_device_count != 2 || profile < 0 || profile >= TFACONT_MAXPROFS ||
+	    get_profile_from_list(name, mixer_profile) || strcmp(name, "stereo"))
+		return false;
+
+	list_for_each_entry(amp, &tfa98xx_device_list, list) {
+		bool running;
+		int ready = 0;
+
+		mutex_lock(&amp->dsp_lock);
+		running = amp->tfa && amp->pstream && amp->rate == 96000 &&
+			  amp->dsp_fw_state == TFA98XX_DSP_FW_OK &&
+			  amp->dsp_init == TFA98XX_DSP_INIT_DONE &&
+			  !amp->set_mtp_cal && amp->profile == profile &&
+			  amp->vstep >= 0 && amp->vstep == amp->prof_vsteps[profile] &&
+			  amp->tfa->state == TFA_STATE_UNMUTE &&
+			  !tfa98xx_dsp_system_stable(amp->tfa, &ready) && ready &&
+			  tfa_dev_get_swprof(amp->tfa) == profile &&
+			  tfa_dev_get_swvstep(amp->tfa) == amp->vstep;
+		mutex_unlock(&amp->dsp_lock);
+		if (!running)
+			return false;
+	}
+
+	return true;
+}
+
 static int tfa98xx_set_profile(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
@@ -1337,6 +1375,14 @@ static int tfa98xx_set_profile(struct snd_kcontrol *kcontrol,
 			tfa98xx->rate, profile, new_profile);
 		return 0;
 	}
+	mutex_lock(&tfa98xx_mutex);
+	if (cur_prof_idx == prof_idx &&
+	    tfa98xx_stereo_running(new_profile, prof_idx)) {
+		tfa98xx_mixer_profile = new_profile;
+		mutex_unlock(&tfa98xx_mutex);
+		return 1;
+	}
+
 	pr_info("selected container profile [%d -> %d]\n", cur_prof_idx, prof_idx);
 	pr_info("switch profile [%s -> %s]\n",
 		tfa_cont_profile_name(tfa98xx, cur_prof_idx),
@@ -1350,7 +1396,6 @@ static int tfa98xx_set_profile(struct snd_kcontrol *kcontrol,
 		tfa98xx_mixer_profile = new_profile;
 	}
 
-	mutex_lock(&tfa98xx_mutex);
 	list_for_each_entry(tfa98xx, &tfa98xx_device_list, list) {
 		int err = 0;
 		int ready = 0;
