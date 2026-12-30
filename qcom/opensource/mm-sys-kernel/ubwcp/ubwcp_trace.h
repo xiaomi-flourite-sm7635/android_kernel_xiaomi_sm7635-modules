@@ -9,9 +9,8 @@
 #undef TRACE_SYSTEM
 #define TRACE_SYSTEM ubwcp
 
-/* Path must be relative to location of 'define_trace.h' header in kernel */
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH ../../../../../sm7635-modules/qcom/opensource/mm-sys-kernel/ubwcp
+#define TRACE_INCLUDE_PATH .
 
 /* Name of trace header file */
 #undef TRACE_INCLUDE_FILE

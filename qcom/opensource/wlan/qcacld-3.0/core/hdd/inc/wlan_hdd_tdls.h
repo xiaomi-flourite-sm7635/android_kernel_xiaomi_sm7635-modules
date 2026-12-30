@@ -30,6 +30,13 @@ struct hdd_context;
 
 #ifdef FEATURE_WLAN_TDLS
 
+/* cfg80211 backported link-aware TDLS management to 6.1.189. */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0)) || \
+	((LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 189)) && \
+	 (LINUX_VERSION_CODE < KERNEL_VERSION(6, 2, 0)))
+#define HDD_TDLS_MGMT_HAS_LINK_ID
+#endif
+
 extern const struct nla_policy
 	wlan_hdd_tdls_mode_configuration_policy
 	[QCA_WLAN_VENDOR_ATTR_TDLS_CONFIG_MAX + 1];
@@ -142,7 +149,7 @@ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
 				uint16_t status_code, uint32_t peer_capability,
 				bool initiator, const uint8_t *buf,
 				size_t len, int link_id);
-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0))
+#elif defined(HDD_TDLS_MGMT_HAS_LINK_ID)
 int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
 				struct net_device *dev, const u8 *peer,
 				int link_id, u8 action_code,
